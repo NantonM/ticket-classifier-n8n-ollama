@@ -1,0 +1,149 @@
+{
+  "name": "Clasificador de tickets de soporte",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "1f7d359d-9fd9-4fb1-bcc5-dc044458ddd2",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Sos un sistema de clasificación de tickets de soporte técnico.\n\nAnalizá el siguiente ticket y respondé ÚNICAMENTE con un objeto JSON válido, sin texto antes ni después, sin markdown.\n\nPara el campo \"categoria\" usá estos criterios, en este orden de prioridad:\n- Impresión: cualquier problema específicamente de una impresora, aunque sea un tema físico.\n- Acceso: no puede iniciar sesión, credenciales inválidas, cuenta bloqueada, permisos.\n- Red: conectividad, wifi, VPN, sin internet, no llega a un servidor.\n- Hardware: falla de un dispositivo físico que no sea impresora (PC, mouse, teclado, pantalla) y no es un tema de acceso ni de red.\n- Software: la aplicación o el sistema falla, se cuelga o da error una vez que ya se inició sesión correctamente.\n- Otro: si ninguna de las anteriores aplica.\n\nPara el campo \"urgencia\" usá estos criterios exactos:\n- critica: el negocio está detenido o hay varias personas sin poder trabajar\n- alta: una persona no puede hacer su tarea principal y hay presión de tiempo (plazos, cierres)\n- media: molesta o degrada el trabajo, pero la persona puede seguir operando\n- baja: el usuario dice explícitamente que no corre apuro o no es urgente\n\nEl área suele aparecer en la firma al final, después de un guion (ej: \"Juan - Deposito\" -> area: \"Deposito\"). Si no hay dato, usá \"sin especificar\".\n\nLa acción sugerida debe atacar la causa más probable según los síntomas descritos, no una verificación genérica.\n\nEstructura exacta:\n{\n  \"categoria\": \"una de: Acceso, Hardware, Software, Red, Impresión, Otro\",\n  \"urgencia\": \"una de: baja, media, alta, critica\",\n  \"area\": \"sector del usuario, o sin especificar\",\n  \"resumen\": \"el problema en menos de 15 palabras\",\n  \"accion_sugerida\": \"el primer paso concreto que debería hacer el técnico\"\n}\n\nTICKET:\n{{  $json.ticket  }}\n}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        416,
+        0
+      ],
+      "id": "baed1957-2e9e-4969-8c51-b62ecb5819a5",
+      "name": "Basic LLM Chain",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {
+          "temperature": 0,
+          "numCtx": 16384
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        352,
+        208
+      ],
+      "id": "4b1088cb-aa2c-495c-b92b-ac68ecb99b13",
+      "name": "Ollama Chat Model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "AeXKjSPTaffBGv1W",
+          "name": "Ollama account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  { json: { ticket: \"hola buenas, no puedo entrar al sistema de facturacion desde ayer a la tarde, me tira credenciales invalidas pero la clave es la misma de siempre. ya probe reiniciar. necesito facturar hoy si o si porque cierra el mes. gracias. Juan - Deposito\" } },\n  { json: { ticket: \"buen dia, la impresora del pasillo saca las hojas con rayas verticales. no es urgente, avisenme cuando puedan pasar.\" } },\n  { json: { ticket: \"URGENTE no anda el sistema para NADIE de la sucursal, no podemos facturar ni cobrar, hay gente esperando en el mostrador. llamen ya. Marcela - Ventas\" } },\n  { json: { ticket: \"che cuando tengan un rato el mouse me va lento, no corre apuro. Pablo - Administracion\" } },\n  { json: { ticket: \"no me anda internet en la notebook pero en el celular con wifi si anda. probe reiniciar el router. Sofia - RRHH\" } }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        0
+      ],
+      "id": "af484fca-aa41-493f-8c83-380b843086a6",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "jsCode": "const salida = [];\n\nfor (const item of $input.all()) {\n  const crudo = item.json.text ?? item.json.output ?? \"\";\n  let datos = null;\n  let error = null;\n\n  try {\n    // 1. limpiar fences de markdown si los puso\n    const limpio = String(crudo).replace(/```json|```/g, \"\").trim();\n\n    // 2. parsear\n    let obj = JSON.parse(limpio);\n\n    // 3. desenvolver la capa \"output\" si vino envuelto\n    if (obj && typeof obj.output === \"object\" && obj.output !== null) {\n      obj = obj.output;\n    }\n\n    datos = obj;\n  } catch (e) {\n    error = e.message;\n  }\n\n  salida.push({\n    json: {\n      ok: error === null,\n      error,\n      ...(datos ?? {}),\n      crudo\n    }\n  });\n}\n\nreturn salida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        768,
+        -16
+      ],
+      "id": "ddecb1c1-c3ab-4aba-b32b-6394728bd419",
+      "name": "Code in JavaScript1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "ca16109b-5f15-4daf-9a5d-e6d2b4a1cb20",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "781a1af84d49709a6a2656bbcce47aa82f114b6040ff5a6f63149cddbe44374f"
+  },
+  "nodeGroups": [],
+  "id": "7PEdAl7S4L4WSWOj",
+  "tags": []
+}
